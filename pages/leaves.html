@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Leaves — ERP System</title>
+  <link rel="stylesheet" href="../css/style.css">
+</head>
+<body>
+<div class="erp-layout">
+  <div id="sidebar" class="sidebar"></div>
+  <div class="main-content">
+    <div class="topbar">
+      <h1>🏖️ Leave Management</h1>
+      <div class="topbar-right">
+        <button class="btn btn-primary btn-sm" id="apply-btn">+ Apply for Leave</button>
+      </div>
+    </div>
+    <div class="page-body">
+
+      <!-- Admin: pending approvals -->
+      <div id="admin-section" style="display:none;margin-bottom:1.5rem">
+        <div class="card">
+          <div class="card-header">
+            <span class="card-title">⏳ Pending Approvals</span>
+            <span id="pending-count" style="font-size:.82rem;color:var(--text-muted)"></span>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Employee</th><th>Type</th><th>From</th><th>To</th><th>Days</th><th>Reason</th><th>Actions</th></tr></thead>
+              <tbody id="pending-tbody"><tr><td colspan="7"><div class="spinner"></div></td></tr></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- All leaves table -->
+      <div class="card">
+        <div class="card-header">
+          <span class="card-title" id="table-title">My Leave History</span>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Employee</th><th>Type</th><th>From</th><th>To</th><th>Days</th><th>Reason</th><th>Status</th><th id="action-col-header"></th></tr></thead>
+            <tbody id="leaves-tbody"><tr><td colspan="8"><div class="spinner"></div></td></tr></tbody>
+          </table>
+        </div>
+      </div>
+
+    </div>
+  </div>
+</div>
+
+<!-- Apply Leave Modal -->
+<div id="apply-modal" class="modal-overlay">
+  <div class="modal-box" style="max-width:480px">
+    <div class="modal-header">
+      <span class="modal-title">Apply for Leave</span>
+      <button class="modal-close" id="close-apply-modal">×</button>
+    </div>
+    <div id="apply-alert" class="alert alert-error hidden"></div>
+
+    <div id="admin-emp-select" style="display:none">
+      <div class="form-group">
+        <label class="form-label">Apply for employee</label>
+        <select id="f-emp" class="form-input"><option value="">-- Select Employee --</option></select>
+      </div>
+    </div>
+
+    <div class="form-group">
+      <label class="form-label">Leave type</label>
+      <select id="f-type" class="form-input">
+        <option value="CASUAL">Casual Leave</option>
+        <option value="SICK">Sick Leave</option>
+        <option value="EARNED">Earned Leave</option>
+        <option value="UNPAID">Unpaid Leave</option>
+      </select>
+    </div>
+    <div class="form-row">
+      <div class="form-group"><label class="form-label">From date</label><input id="f-from" type="date" class="form-input"></div>
+      <div class="form-group"><label class="form-label">To date</label><input id="f-to" type="date" class="form-input"></div>
+    </div>
+    <div class="form-group"><label class="form-label">Reason</label><textarea id="f-reason" class="form-input" rows="3" placeholder="Reason for leave..."></textarea></div>
+    <div style="display:flex;gap:.75rem;margin-top:.75rem">
+      <button id="submit-btn" class="btn btn-primary" style="flex:1" onclick="submitLeave()">Submit Application</button>
+      <button class="btn btn-outline" id="cancel-apply-btn">Cancel</button>
+    </div>
+  </div>
+</div>
+
+<!-- Comment Modal (for reject) -->
+<div id="comment-modal" class="modal-overlay">
+  <div class="modal-box" style="max-width:400px">
+    <div class="modal-header">
+      <span class="modal-title" id="comment-title">Add Comment</span>
+      <button class="modal-close" id="close-comment-modal">×</button>
+    </div>
+    <div class="form-group">
+      <label class="form-label">Comment (optional)</label>
+      <textarea id="f-comment" class="form-input" rows="3" placeholder="Reason for rejection..."></textarea>
+    </div>
+    <button class="btn btn-danger btn-full" onclick="doReject()">Reject Leave</button>
+  </div>
+</div>
+
+<script src="../js/api.js"></script>
+<script>
+  requireLogin();
+  renderSidebar('leaves');
+
+  const isAdmin = Auth.isAdmin();
+  let rejectingId = null;
+  let allEmps = [];
+  const today = new Date().toISOString().split('T')[0];
+  document.getElementById('f-from').value = today;
+  document.getElementById('f-to').value = today;
+
+  // Show admin section
+  if (isAdmin) {
+    document.getElementById('admin-section').style.display = 'block';
+    document.getElementById('table-title').textContent = 'All Leave Requests';
+    document.getElementById('action-col-header').textContent = 'Actions';
+    document.getElementById('admin-emp-select').style.display = 'block';
+  }
+
+  // Wire modals
+  document.getElementById('apply-btn').addEventListener('click', openApplyModal);
+  document.getElementById('close-apply-modal').addEventListener('click', closeApplyModal);
+  document.getElementById('cancel-apply-btn').addEventListener('click', closeApplyModal);
+  document.getElementById('close-comment-modal').addEventListener('click', () =>
+    document.getElementById('comment-modal').classList.remove('open'));
+  document.getElementById('apply-modal').addEventListener('click', e => {
+    if (e.target.id === 'apply-modal') closeApplyModal();
+  });
+
+  async function init() {
+    if (isAdmin) {
+      const res = await EmployeeAPI.getAll({ size: 100 });
+      allEmps = res.data?.content || [];
+      const sel = document.getElementById('f-emp');
+      allEmps.forEach(e => sel.innerHTML += `<option value="${e.id}">${e.name}</option>`);
+      loadPending();
+      loadAllLeaves();
+    } else {
+      loadMyLeaves();
+    }
+  }
+
+  async function loadPending() {
+    try {
+      const res = await LeaveAPI.getPending();
+      const leaves = res.data || [];
+      document.getElementById('pending-count').textContent = `${leaves.length} pending`;
+      const tbody = document.getElementById('pending-tbody');
+      if (!leaves.length) {
+        tbody.innerHTML = '<tr><td colspan="7"><div style="padding:1rem;text-align:center;color:var(--text-muted);font-size:.88rem">No pending requests 🎉</div></td></tr>';
+        return;
+      }
+      tbody.innerHTML = leaves.map(l => `<tr>
+        <td><strong>${l.employeeName}</strong></td>
+        <td>${l.leaveType}</td>
+        <td>${formatDate(l.fromDate)}</td>
+        <td>${formatDate(l.toDate)}</td>
+        <td>${l.totalDays}</td>
+        <td style="max-width:150px;overflow:hidden;text-overflow:ellipsis">${l.reason || '—'}</td>
+        <td>
+          <div style="display:flex;gap:.4rem">
+            <button class="btn btn-success btn-sm" onclick="approveLeave(${l.id})">✓ Approve</button>
+            <button class="btn btn-danger btn-sm" onclick="openReject(${l.id})">✗ Reject</button>
+          </div>
+        </td>
+      </tr>`).join('');
+    } catch (e) {
+      document.getElementById('pending-tbody').innerHTML =
+        `<tr><td colspan="7"><div class="alert alert-error">${e.message}</div></td></tr>`;
+    }
+  }
+
+  async function loadAllLeaves() {
+    try {
+      const res = await LeaveAPI.getAll();
+      renderLeavesTable(res.data || []);
+    } catch (e) {
+      document.getElementById('leaves-tbody').innerHTML =
+        `<tr><td colspan="8"><div class="alert alert-error">${e.message}</div></td></tr>`;
+    }
+  }
+
+  async function loadMyLeaves() {
+    try {
+      const res = await LeaveAPI.getMy();
+      renderLeavesTable(res.data || []);
+    } catch (e) {
+      document.getElementById('leaves-tbody').innerHTML =
+        `<tr><td colspan="8"><div class="alert alert-error">${e.message}</div></td></tr>`;
+    }
+  }
+
+  function renderLeavesTable(leaves) {
+    const tbody = document.getElementById('leaves-tbody');
+    if (!leaves.length) {
+      tbody.innerHTML = '<tr><td colspan="8"><div class="empty-state"><div class="icon">🏖️</div><h3>No leave requests</h3></div></td></tr>';
+      return;
+    }
+    tbody.innerHTML = leaves.map(l => `<tr>
+      <td><strong>${l.employeeName}</strong></td>
+      <td>${l.leaveType}</td>
+      <td>${formatDate(l.fromDate)}</td>
+      <td>${formatDate(l.toDate)}</td>
+      <td>${l.totalDays}</td>
+      <td style="max-width:180px;overflow:hidden;text-overflow:ellipsis">${l.reason || '—'}</td>
+      <td><span class="badge badge-${l.status.toLowerCase()}">${l.status}</span></td>
+      <td>${l.adminComment ? `<span style="font-size:.78rem;color:var(--text-muted)">${l.adminComment}</span>` : '—'}</td>
+    </tr>`).join('');
+  }
+
+  function openApplyModal() {
+    document.getElementById('apply-alert').className = 'alert alert-error hidden';
+    document.getElementById('apply-modal').classList.add('open');
+  }
+
+  function closeApplyModal() {
+    document.getElementById('apply-modal').classList.remove('open');
+  }
+
+  async function submitLeave() {
+    const fromDate = document.getElementById('f-from').value;
+    const toDate   = document.getElementById('f-to').value;
+    const leaveType = document.getElementById('f-type').value;
+    const alertEl  = document.getElementById('apply-alert');
+    const btn      = document.getElementById('submit-btn');
+
+    alertEl.className = 'alert alert-error hidden';
+    if (!fromDate || !toDate) {
+      alertEl.className = 'alert alert-error';
+      alertEl.textContent = 'Please select from and to dates';
+      return;
+    }
+
+    btn.disabled = true; btn.textContent = 'Submitting...';
+    const body = { leaveType, fromDate, toDate, reason: document.getElementById('f-reason').value.trim() || null };
+
+    try {
+      if (isAdmin) {
+        const empId = document.getElementById('f-emp').value;
+        if (!empId) throw new Error('Please select an employee');
+        await LeaveAPI.applyFor(empId, body);
+      } else {
+        await LeaveAPI.apply(body);
+      }
+      showToast('Leave application submitted!');
+      closeApplyModal();
+      isAdmin ? loadAllLeaves() : loadMyLeaves();
+      if (isAdmin) loadPending();
+    } catch (e) {
+      alertEl.className = 'alert alert-error';
+      alertEl.textContent = e.message;
+    } finally { btn.disabled = false; btn.textContent = 'Submit Application'; }
+  }
+
+  async function approveLeave(id) {
+    try {
+      await LeaveAPI.approve(id, {});
+      showToast('Leave approved!');
+      loadPending();
+      loadAllLeaves();
+    } catch (e) { showToast(e.message, 'error'); }
+  }
+
+  function openReject(id) {
+    rejectingId = id;
+    document.getElementById('f-comment').value = '';
+    document.getElementById('comment-modal').classList.add('open');
+  }
+
+  async function doReject() {
+    const comment = document.getElementById('f-comment').value.trim();
+    try {
+      await LeaveAPI.reject(rejectingId, { adminComment: comment || null });
+      showToast('Leave rejected');
+      document.getElementById('comment-modal').classList.remove('open');
+      loadPending();
+      loadAllLeaves();
+    } catch (e) { showToast(e.message, 'error'); }
+  }
+
+  init();
+</script>
+</body>
+</html>

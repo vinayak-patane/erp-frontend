@@ -1,0 +1,334 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Employees — ERP System</title>
+  <link rel="stylesheet" href="../css/style.css">
+</head>
+<body>
+<div class="erp-layout">
+  <div id="sidebar" class="sidebar"></div>
+  <div class="main-content">
+    <div class="topbar">
+      <h1>👥 Employees</h1>
+      <div class="topbar-right">
+        <button class="btn btn-primary btn-sm" id="add-emp-btn" style="display:none">+ Add Employee</button>
+      </div>
+    </div>
+    <div class="page-body">
+
+      <div class="filters-bar">
+        <input class="search-input" id="search" placeholder="Search by name or designation..." oninput="loadEmployees()">
+        <select class="form-input" id="dept-filter" style="width:200px" onchange="loadEmployees()">
+          <option value="">All Departments</option>
+        </select>
+      </div>
+
+      <div class="card">
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Name</th>
+                <th>Email</th>
+                <th>Department</th>
+                <th>Designation</th>
+                <th>Salary</th>
+                <th>Status</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody id="emp-tbody">
+              <tr><td colspan="7"><div class="spinner"></div></td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+    </div>
+  </div>
+</div>
+
+<!-- Employee Modal -->
+<div id="emp-modal" class="modal-overlay">
+  <div class="modal-box" style="max-width:580px">
+    <div class="modal-header">
+      <span class="modal-title" id="modal-title">Add Employee</span>
+      <button class="modal-close" id="close-modal">×</button>
+    </div>
+    <div id="modal-alert" class="alert alert-error hidden"></div>
+    <div class="form-row">
+      <div class="form-group">
+        <label class="form-label">Full name *</label>
+        <input id="f-name" class="form-input" placeholder="Vinayak Patane">
+      </div>
+      <div class="form-group">
+        <label class="form-label">Email *</label>
+        <input id="f-email" class="form-input" placeholder="vinayak@erp.com">
+      </div>
+    </div>
+    <div class="form-row">
+      <div class="form-group">
+        <label class="form-label">Phone</label>
+        <input id="f-phone" class="form-input" placeholder="9876543210">
+      </div>
+      <div class="form-group">
+        <label class="form-label">Designation</label>
+        <input id="f-designation" class="form-input" placeholder="Software Engineer">
+      </div>
+    </div>
+    <div class="form-row">
+      <div class="form-group">
+        <label class="form-label">Salary (₹)</label>
+        <input id="f-salary" type="number" class="form-input" placeholder="55000">
+      </div>
+      <div class="form-group">
+        <label class="form-label">Joining Date</label>
+        <input id="f-joining" type="date" class="form-input">
+      </div>
+    </div>
+    <div class="form-group">
+      <label class="form-label">Department</label>
+      <select id="f-dept" class="form-input">
+        <option value="">-- Select Department --</option>
+      </select>
+    </div>
+    <div style="display:flex;gap:.75rem;margin-top:1rem">
+      <button id="save-btn" class="btn btn-primary" style="flex:1" onclick="saveEmployee()">Save Employee</button>
+      <button class="btn btn-outline" id="cancel-btn">Cancel</button>
+    </div>
+  </div>
+</div>
+
+<script src="../js/api.js"></script>
+<script>
+
+  requireLogin();
+  renderSidebar('employees');
+
+  // ── State ──────────────────────────────────────────────────
+  let editingId = null;
+  let allDepts  = [];
+  let allEmps   = [];
+
+  // ── Show Add button only for admin ─────────────────────────
+  if (Auth.isAdmin()) {
+    document.getElementById('add-emp-btn').style.display = 'inline-flex';
+  }
+
+  // ── Wire up buttons safely (no async, no onclick issues) ───
+  document.getElementById('add-emp-btn').addEventListener('click', function() {
+    openModal(null);
+  });
+  document.getElementById('close-modal').addEventListener('click', closeModal);
+  document.getElementById('cancel-btn').addEventListener('click', closeModal);
+  document.getElementById('emp-modal').addEventListener('click', function(e) {
+    if (e.target === this) closeModal();
+  });
+
+  // ── Load departments for filter and modal dropdown ─────────
+  async function loadDepts() {
+    try {
+      const res = await DeptAPI.getAll();
+      allDepts = res.data || [];
+      const sel = document.getElementById('dept-filter');
+      allDepts.forEach(d => {
+        const opt = document.createElement('option');
+        opt.value = d.id;
+        opt.textContent = d.name;
+        sel.appendChild(opt);
+      });
+    } catch (e) {
+      console.warn('Could not load departments:', e.message);
+    }
+  }
+
+  // ── Load employees ─────────────────────────────────────────
+  async function loadEmployees() {
+    const keyword = document.getElementById('search').value.trim();
+    const deptId  = document.getElementById('dept-filter').value;
+
+    const params = { page: 0, size: 100 };
+    if (keyword) params.keyword   = keyword;
+    if (deptId)  params.departmentId = deptId;
+
+    document.getElementById('emp-tbody').innerHTML =
+      '<tr><td colspan="7"><div class="spinner"></div></td></tr>';
+
+    try {
+      const res = await EmployeeAPI.getAll(params);
+      allEmps = res.data?.content || [];
+
+      if (!allEmps.length) {
+        document.getElementById('emp-tbody').innerHTML =
+          '<tr><td colspan="7"><div class="empty-state"><div class="icon">👥</div><h3>No employees found</h3><p>Click + Add Employee to add one</p></div></td></tr>';
+        return;
+      }
+
+      document.getElementById('emp-tbody').innerHTML = allEmps.map(e => {
+        const initials = e.name.split(' ').map(n => n[0]).join('').slice(0,2).toUpperCase();
+        return `<tr>
+          <td>
+            <div style="display:flex;align-items:center;gap:.6rem">
+              <div style="width:34px;height:34px;border-radius:50%;background:#dbe4ff;display:flex;align-items:center;justify-content:center;font-size:.72rem;font-weight:700;color:#3b5bdb;flex-shrink:0">
+                ${initials}
+              </div>
+              <strong>${e.name}</strong>
+            </div>
+          </td>
+          <td style="color:var(--text-muted)">${e.email}</td>
+          <td>${e.departmentName || '—'}</td>
+          <td>${e.designation || '—'}</td>
+          <td>${e.salary ? formatCurrency(e.salary) : '—'}</td>
+          <td><span class="badge badge-${e.status.toLowerCase()}">${e.status}</span></td>
+          <td>
+            <div style="display:flex;gap:.4rem">
+              ${Auth.isAdmin() ? `
+                <button class="btn btn-outline btn-sm edit-btn" data-id="${e.id}">Edit</button>
+                <button class="btn btn-danger btn-sm" onclick="deactivate(${e.id})">Deactivate</button>
+              ` : '<span style="color:var(--text-muted);font-size:.82rem">—</span>'}
+            </div>
+          </td>
+        </tr>`;
+      }).join('');
+
+      // Attach edit button listeners after rendering
+      document.querySelectorAll('.edit-btn').forEach(btn => {
+        btn.addEventListener('click', function() {
+          const empId = parseInt(this.dataset.id);
+          const emp = allEmps.find(e => e.id === empId);
+          if (emp) openModal(emp);
+        });
+      });
+
+    } catch (e) {
+      document.getElementById('emp-tbody').innerHTML =
+        `<tr><td colspan="7">
+          <div class="alert alert-error" style="margin:1rem">
+            Failed to load employees: ${e.message}<br>
+            <small>Make sure the backend is running on port 8081</small>
+          </div>
+        </td></tr>`;
+    }
+  }
+
+  // ── Open modal ─────────────────────────────────────────────
+  function openModal(emp) {
+    editingId = emp ? emp.id : null;
+
+    document.getElementById('modal-title').textContent = editingId ? 'Edit Employee' : 'Add Employee';
+    document.getElementById('modal-alert').className = 'alert alert-error hidden';
+    document.getElementById('save-btn').disabled = false;
+    document.getElementById('save-btn').textContent = 'Save Employee';
+
+    // Populate department dropdown fresh each time
+    const sel = document.getElementById('f-dept');
+    sel.innerHTML = '<option value="">-- Select Department --</option>';
+    allDepts.forEach(d => {
+      const opt = document.createElement('option');
+      opt.value = d.id;
+      opt.textContent = d.name;
+      sel.appendChild(opt);
+    });
+
+    // Fill fields
+    document.getElementById('f-name').value        = emp ? (emp.name || '')        : '';
+    document.getElementById('f-email').value       = emp ? (emp.email || '')       : '';
+    document.getElementById('f-phone').value       = emp ? (emp.phone || '')       : '';
+    document.getElementById('f-designation').value = emp ? (emp.designation || '') : '';
+    document.getElementById('f-salary').value      = emp ? (emp.salary || '')      : '';
+    document.getElementById('f-joining').value     = emp ? (emp.joiningDate || '') : '';
+
+    // Disable email field when editing
+    document.getElementById('f-email').disabled = !!editingId;
+
+    // Set department
+    if (emp && emp.departmentId) {
+      sel.value = emp.departmentId;
+    }
+
+    document.getElementById('emp-modal').classList.add('open');
+  }
+
+  // ── Close modal ────────────────────────────────────────────
+  function closeModal() {
+    document.getElementById('emp-modal').classList.remove('open');
+    editingId = null;
+  }
+
+  // ── Save employee ──────────────────────────────────────────
+  async function saveEmployee() {
+    const name  = document.getElementById('f-name').value.trim();
+    const email = document.getElementById('f-email').value.trim();
+    const alertEl = document.getElementById('modal-alert');
+    const btn     = document.getElementById('save-btn');
+
+    alertEl.className = 'alert alert-error hidden';
+
+    if (!name) {
+      alertEl.className = 'alert alert-error';
+      alertEl.textContent = 'Name is required';
+      return;
+    }
+    if (!editingId && !email) {
+      alertEl.className = 'alert alert-error';
+      alertEl.textContent = 'Email is required';
+      return;
+    }
+
+    btn.disabled = true;
+    btn.textContent = 'Saving...';
+
+    const body = {
+      name,
+      email,
+      phone:        document.getElementById('f-phone').value.trim()       || null,
+      designation:  document.getElementById('f-designation').value.trim() || null,
+      salary:       document.getElementById('f-salary').value             || null,
+      joiningDate:  document.getElementById('f-joining').value            || null,
+      departmentId: document.getElementById('f-dept').value               || null,
+    };
+
+    try {
+      if (editingId) {
+        await EmployeeAPI.update(editingId, body);
+        showToast('Employee updated successfully!', 'success');
+      } else {
+        await EmployeeAPI.create(body);
+        showToast('Employee added successfully!', 'success');
+      }
+      closeModal();
+      loadEmployees();
+    } catch (e) {
+      alertEl.className = 'alert alert-error';
+      alertEl.textContent = e.message || 'Failed to save employee';
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Save Employee';
+    }
+  }
+
+  // ── Deactivate employee ────────────────────────────────────
+  async function deactivate(id) {
+    if (!confirm('Deactivate this employee? They will be marked as INACTIVE.')) return;
+    try {
+      await EmployeeAPI.delete(id);
+      showToast('Employee deactivated', 'success');
+      loadEmployees();
+    } catch (e) {
+      showToast(e.message || 'Failed to deactivate', 'error');
+    }
+  }
+
+  // ── Init ───────────────────────────────────────────────────
+  async function init() {
+    await loadDepts();
+    await loadEmployees();
+  }
+
+  init();
+
+</script>
+</body>
+</html>

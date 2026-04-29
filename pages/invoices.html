@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Invoices — ERP System</title>
+  <link rel="stylesheet" href="../css/style.css">
+</head>
+<body>
+<div class="erp-layout">
+  <div id="sidebar" class="sidebar"></div>
+  <div class="main-content">
+    <div class="topbar">
+      <h1>🧾 Invoices</h1>
+      <div class="topbar-right">
+        <button class="btn btn-primary btn-sm" id="add-inv-btn">+ Create Invoice</button>
+      </div>
+    </div>
+    <div class="page-body">
+      <div class="card">
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Invoice #</th><th>Client</th><th>Date</th><th>Due Date</th><th>Total</th><th>Status</th><th>Actions</th></tr></thead>
+            <tbody id="inv-tbody"><tr><td colspan="7"><div class="spinner"></div></td></tr></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Create Invoice Modal -->
+<div id="inv-modal" class="modal-overlay">
+  <div class="modal-box" style="max-width:660px">
+    <div class="modal-header">
+      <span class="modal-title">Create Invoice</span>
+      <button class="modal-close" id="close-inv-modal">×</button>
+    </div>
+    <div id="inv-alert" class="alert alert-error hidden"></div>
+    <div class="form-row">
+      <div class="form-group"><label class="form-label">Client name *</label><input id="f-client" class="form-input" placeholder="TechCorp Pvt Ltd"></div>
+      <div class="form-group"><label class="form-label">Client email</label><input id="f-cemail" type="email" class="form-input" placeholder="billing@client.com"></div>
+    </div>
+    <div class="form-group"><label class="form-label">Client address</label><input id="f-caddr" class="form-input" placeholder="201 Business Park, Pune"></div>
+    <div class="form-row">
+      <div class="form-group"><label class="form-label">Invoice date</label><input id="f-idate" type="date" class="form-input"></div>
+      <div class="form-group"><label class="form-label">Due date</label><input id="f-ddate" type="date" class="form-input"></div>
+    </div>
+    <div class="form-row">
+      <div class="form-group"><label class="form-label">GST %</label><input id="f-gst" type="number" class="form-input" value="18" min="0" max="100"></div>
+      <div class="form-group"><label class="form-label">Notes</label><input id="f-notes" class="form-input" placeholder="Payment due in 30 days"></div>
+    </div>
+
+    <!-- Line items -->
+    <div style="margin-top:1rem">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:.75rem">
+        <strong style="font-size:.9rem">Line Items</strong>
+        <button class="btn btn-outline btn-sm" onclick="addLine()">+ Add Line</button>
+      </div>
+      <div id="line-items">
+        <div style="display:grid;grid-template-columns:2fr 1fr 1fr auto;gap:.5rem;margin-bottom:.4rem;font-size:.78rem;color:var(--text-muted);font-weight:600">
+          <span>Description</span><span>Qty</span><span>Rate (₹)</span><span></span>
+        </div>
+        <div id="lines-container"></div>
+      </div>
+      <div style="text-align:right;margin-top:.75rem;font-size:.9rem;color:var(--text-muted)" id="inv-total-preview"></div>
+    </div>
+
+    <div style="display:flex;gap:.75rem;margin-top:1rem">
+      <button id="create-btn" class="btn btn-primary" style="flex:1" onclick="createInvoice()">Create Invoice</button>
+      <button class="btn btn-outline" id="cancel-inv-btn">Cancel</button>
+    </div>
+  </div>
+</div>
+
+<!-- Invoice Detail Modal -->
+<div id="detail-modal" class="modal-overlay">
+  <div class="modal-box" style="max-width:620px">
+    <div class="modal-header">
+      <span class="modal-title" id="detail-title">Invoice Detail</span>
+      <button class="modal-close" id="close-detail-modal">×</button>
+    </div>
+    <div id="detail-body"></div>
+  </div>
+</div>
+
+<script src="../js/api.js"></script>
+<script>
+  requireLogin();
+  requireAdmin();
+  renderSidebar('invoices');
+
+  let lineCount = 0;
+
+  document.getElementById('add-inv-btn').addEventListener('click', openCreateModal);
+  document.getElementById('close-inv-modal').addEventListener('click', closeCreateModal);
+  document.getElementById('cancel-inv-btn').addEventListener('click', closeCreateModal);
+  document.getElementById('close-detail-modal').addEventListener('click', () =>
+    document.getElementById('detail-modal').classList.remove('open'));
+
+  // Set today's date as default
+  const today = new Date().toISOString().split('T')[0];
+  document.getElementById('f-idate').value = today;
+  const due = new Date(); due.setDate(due.getDate() + 30);
+  document.getElementById('f-ddate').value = due.toISOString().split('T')[0];
+
+  async function loadInvoices() {
+    try {
+      const res = await InvoiceAPI.getAll(0);
+      const invoices = res.data?.content || [];
+      const tbody = document.getElementById('inv-tbody');
+      if (!invoices.length) {
+        tbody.innerHTML = '<tr><td colspan="7"><div class="empty-state"><div class="icon">🧾</div><h3>No invoices yet</h3></div></td></tr>';
+        return;
+      }
+      tbody.innerHTML = invoices.map(inv => `
+        <tr>
+          <td><strong style="color:var(--primary)">${inv.invoiceNumber}</strong></td>
+          <td>${inv.clientName}</td>
+          <td>${formatDate(inv.invoiceDate)}</td>
+          <td>${formatDate(inv.dueDate)}</td>
+          <td><strong>${formatCurrency(inv.totalAmount)}</strong></td>
+          <td><span class="badge badge-${inv.status.toLowerCase()}">${inv.status}</span></td>
+          <td>
+            <div style="display:flex;gap:.4rem">
+              <button class="btn btn-outline btn-sm" onclick="viewInvoice(${inv.id})">View</button>
+              <select class="form-input" style="width:110px;padding:.3rem .5rem;font-size:.78rem" onchange="changeStatus(${inv.id},this.value)">
+                <option value="">Status...</option>
+                ${['DRAFT','SENT','PAID','OVERDUE','CANCELLED'].map(s =>
+                  `<option value="${s}" ${inv.status===s?'selected':''}>${s}</option>`).join('')}
+              </select>
+            </div>
+          </td>
+        </tr>`).join('');
+    } catch (e) {
+      document.getElementById('inv-tbody').innerHTML =
+        `<tr><td colspan="7"><div class="alert alert-error">${e.message}</div></td></tr>`;
+    }
+  }
+
+  function openCreateModal() {
+    lineCount = 0;
+    document.getElementById('lines-container').innerHTML = '';
+    document.getElementById('inv-alert').className = 'alert alert-error hidden';
+    document.getElementById('inv-total-preview').textContent = '';
+    addLine();
+    document.getElementById('inv-modal').classList.add('open');
+  }
+
+  function closeCreateModal() { document.getElementById('inv-modal').classList.remove('open'); }
+
+  function addLine() {
+    lineCount++;
+    const id = 'line-' + lineCount;
+    const div = document.createElement('div');
+    div.id = id;
+    div.style.cssText = 'display:grid;grid-template-columns:2fr 1fr 1fr auto;gap:.5rem;margin-bottom:.5rem;align-items:center';
+    div.innerHTML = `
+      <input class="form-input line-desc" placeholder="Service description" style="font-size:.85rem">
+      <input class="form-input line-qty" type="number" min="1" value="1" style="font-size:.85rem" oninput="updateTotal()">
+      <input class="form-input line-rate" type="number" min="0" placeholder="0" style="font-size:.85rem" oninput="updateTotal()">
+      <button onclick="removeLine('${id}')" style="background:var(--danger);color:#fff;border:none;border-radius:var(--radius-sm);padding:.4rem .6rem;cursor:pointer;font-size:.9rem">×</button>`;
+    document.getElementById('lines-container').appendChild(div);
+  }
+
+  function removeLine(id) {
+    document.getElementById(id)?.remove();
+    updateTotal();
+  }
+
+  function updateTotal() {
+    const gst = parseFloat(document.getElementById('f-gst').value) || 18;
+    let sub = 0;
+    document.querySelectorAll('#lines-container > div').forEach(line => {
+      const qty  = parseFloat(line.querySelector('.line-qty')?.value) || 0;
+      const rate = parseFloat(line.querySelector('.line-rate')?.value) || 0;
+      sub += qty * rate;
+    });
+    const gstAmt = sub * gst / 100;
+    document.getElementById('inv-total-preview').innerHTML =
+      `Subtotal: ${formatCurrency(sub)} &nbsp;|&nbsp; GST (${gst}%): ${formatCurrency(gstAmt)} &nbsp;|&nbsp; <strong>Total: ${formatCurrency(sub + gstAmt)}</strong>`;
+  }
+
+  async function createInvoice() {
+    const clientName = document.getElementById('f-client').value.trim();
+    const alertEl = document.getElementById('inv-alert');
+    const btn = document.getElementById('create-btn');
+    alertEl.className = 'alert alert-error hidden';
+
+    if (!clientName) { alertEl.className = 'alert alert-error'; alertEl.textContent = 'Client name is required'; return; }
+
+    const items = [];
+    let valid = true;
+    document.querySelectorAll('#lines-container > div').forEach(line => {
+      const desc = line.querySelector('.line-desc')?.value.trim();
+      const qty  = parseInt(line.querySelector('.line-qty')?.value);
+      const rate = parseFloat(line.querySelector('.line-rate')?.value);
+      if (!desc || !qty || !rate) { valid = false; return; }
+      items.push({ description: desc, quantity: qty, rate });
+    });
+
+    if (!valid || !items.length) {
+      alertEl.className = 'alert alert-error';
+      alertEl.textContent = 'Please fill all line item fields'; return;
+    }
+
+    btn.disabled = true; btn.textContent = 'Creating...';
+    try {
+      await InvoiceAPI.create({
+        clientName, items,
+        clientEmail:   document.getElementById('f-cemail').value.trim() || null,
+        clientAddress: document.getElementById('f-caddr').value.trim() || null,
+        invoiceDate:   document.getElementById('f-idate').value || null,
+        dueDate:       document.getElementById('f-ddate').value || null,
+        gstPercent:    parseFloat(document.getElementById('f-gst').value) || 18,
+        notes:         document.getElementById('f-notes').value.trim() || null,
+      });
+      showToast('Invoice created!');
+      closeCreateModal();
+      loadInvoices();
+    } catch (e) {
+      alertEl.className = 'alert alert-error'; alertEl.textContent = e.message;
+    } finally { btn.disabled = false; btn.textContent = 'Create Invoice'; }
+  }
+
+  async function viewInvoice(id) {
+    document.getElementById('detail-modal').classList.add('open');
+    document.getElementById('detail-body').innerHTML = '<div class="spinner"></div>';
+    try {
+      const res = await InvoiceAPI.getById(id);
+      const inv = res.data;
+      document.getElementById('detail-title').textContent = inv.invoiceNumber;
+      document.getElementById('detail-body').innerHTML = `
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:.5rem;font-size:.88rem;color:var(--text-muted);margin-bottom:1rem">
+          <div>Client: <strong style="color:var(--text)">${inv.clientName}</strong></div>
+          <div>Status: <span class="badge badge-${inv.status.toLowerCase()}">${inv.status}</span></div>
+          <div>Invoice Date: ${formatDate(inv.invoiceDate)}</div>
+          <div>Due Date: ${formatDate(inv.dueDate)}</div>
+          ${inv.clientEmail ? `<div>Email: ${inv.clientEmail}</div>` : ''}
+          ${inv.clientAddress ? `<div>Address: ${inv.clientAddress}</div>` : ''}
+        </div>
+        <table style="margin-bottom:1rem">
+          <thead><tr><th>Description</th><th>Qty</th><th>Rate</th><th>Amount</th></tr></thead>
+          <tbody>
+            ${(inv.items||[]).map(i => `<tr>
+              <td>${i.description}</td><td>${i.quantity}</td>
+              <td>${formatCurrency(i.rate)}</td><td><strong>${formatCurrency(i.amount)}</strong></td>
+            </tr>`).join('')}
+          </tbody>
+        </table>
+        <div style="text-align:right;font-size:.9rem;border-top:1px solid var(--border);padding-top:.75rem">
+          <div>Subtotal: ${formatCurrency(inv.subtotal)}</div>
+          <div>GST (${inv.gstPercent}%): ${formatCurrency(inv.gstAmount)}</div>
+          <div style="font-size:1.1rem;font-weight:700;margin-top:.4rem">Total: ${formatCurrency(inv.totalAmount)}</div>
+        </div>
+        ${inv.notes ? `<p style="margin-top:.75rem;font-size:.82rem;color:var(--text-muted)">Note: ${inv.notes}</p>` : ''}`;
+    } catch (e) {
+      document.getElementById('detail-body').innerHTML = `<div class="alert alert-error">${e.message}</div>`;
+    }
+  }
+
+  async function changeStatus(id, status) {
+    if (!status) return;
+    try {
+      await InvoiceAPI.updateStatus(id, status);
+      showToast('Status updated to ' + status);
+      loadInvoices();
+    } catch (e) { showToast(e.message, 'error'); }
+  }
+
+  document.getElementById('f-gst').addEventListener('input', updateTotal);
+  loadInvoices();
+</script>
+</body>
+</html>

@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Dashboard — ERP System</title>
+  <link rel="stylesheet" href="../css/style.css">
+</head>
+<body>
+<div class="erp-layout">
+  <div id="sidebar" class="sidebar"></div>
+  <div class="main-content">
+    <div class="topbar">
+      <h1>Dashboard</h1>
+      <div class="topbar-right">
+        <span style="font-size:.85rem;color:var(--text-muted)" id="topbar-date"></span>
+      </div>
+    </div>
+    <div class="page-body">
+
+      <!-- Stats grid -->
+      <div class="stats-grid" id="stats-grid">
+        <div class="spinner"></div>
+      </div>
+
+      <!-- Bottom row -->
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:1.25rem">
+
+        <!-- Pending leaves -->
+        <div class="card">
+          <div class="card-header">
+            <span class="card-title">🏖️ Pending Leave Requests</span>
+            <a href="leaves.html" class="btn btn-outline btn-sm">View All</a>
+          </div>
+          <div id="pending-leaves-list">
+            <div class="spinner"></div>
+          </div>
+        </div>
+
+        <!-- Low stock -->
+        <div class="card">
+          <div class="card-header">
+            <span class="card-title">⚠️ Low Stock Items</span>
+            <a href="inventory.html" class="btn btn-outline btn-sm">View All</a>
+          </div>
+          <div id="low-stock-list">
+            <div class="spinner"></div>
+          </div>
+        </div>
+
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="../js/api.js"></script>
+<script>
+  if (!requireLogin()) throw '';
+  if (!requireAdmin()) throw '';
+  renderSidebar('dashboard');
+
+  document.getElementById('topbar-date').textContent =
+    new Date().toLocaleDateString('en-IN', { weekday:'long', day:'2-digit', month:'long', year:'numeric' });
+
+  async function loadStats() {
+    try {
+      const res = await DashboardAPI.getStats();
+      const s = res.data;
+      document.getElementById('stats-grid').innerHTML = `
+        <div class="stat-card">
+          <div class="stat-icon blue">👥</div>
+          <div><div class="stat-value">${s.totalEmployees}</div><div class="stat-label">Total Employees</div></div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-icon green">✅</div>
+          <div><div class="stat-value">${s.activeEmployees}</div><div class="stat-label">Active Employees</div></div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-icon purple">🏢</div>
+          <div><div class="stat-value">${s.totalDepartments}</div><div class="stat-label">Departments</div></div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-icon orange">🏖️</div>
+          <div><div class="stat-value">${s.pendingLeaves}</div><div class="stat-label">Pending Leaves</div></div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-icon red">⚠️</div>
+          <div><div class="stat-value">${s.lowStockItems}</div><div class="stat-label">Low Stock Items</div></div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-icon teal">💰</div>
+          <div><div class="stat-value">${formatCurrency(s.totalRevenue)}</div><div class="stat-label">Total Revenue</div></div>
+        </div>`;
+    } catch (e) {
+      document.getElementById('stats-grid').innerHTML =
+        `<div class="alert alert-error">${e.message}</div>`;
+    }
+  }
+
+  async function loadPendingLeaves() {
+    try {
+      const res = await LeaveAPI.getPending();
+      const leaves = (res.data || []).slice(0, 5);
+      const el = document.getElementById('pending-leaves-list');
+      if (!leaves.length) {
+        el.innerHTML = '<div style="padding:1.5rem;text-align:center;color:var(--text-muted);font-size:.88rem">No pending leaves 🎉</div>';
+        return;
+      }
+      el.innerHTML = `<div class="table-wrap"><table>
+        <thead><tr><th>Employee</th><th>Type</th><th>From</th><th>Days</th><th>Action</th></tr></thead>
+        <tbody>
+          ${leaves.map(l => `<tr>
+            <td><strong>${l.employeeName}</strong></td>
+            <td>${l.leaveType}</td>
+            <td>${formatDate(l.fromDate)}</td>
+            <td>${l.totalDays}</td>
+            <td style="display:flex;gap:.4rem">
+              <button class="btn btn-success btn-sm" onclick="approveLeave(${l.id})">✓</button>
+              <button class="btn btn-danger btn-sm" onclick="rejectLeave(${l.id})">✗</button>
+            </td>
+          </tr>`).join('')}
+        </tbody>
+      </table></div>`;
+    } catch (e) {
+      document.getElementById('pending-leaves-list').innerHTML =
+        `<div class="alert alert-error" style="margin:1rem">${e.message}</div>`;
+    }
+  }
+
+  async function loadLowStock() {
+    try {
+      const res = await InventoryAPI.getLowStock();
+      const items = (res.data || []).slice(0, 5);
+      const el = document.getElementById('low-stock-list');
+      if (!items.length) {
+        el.innerHTML = '<div style="padding:1.5rem;text-align:center;color:var(--text-muted);font-size:.88rem">All stock levels OK 🎉</div>';
+        return;
+      }
+      el.innerHTML = `<div class="table-wrap"><table>
+        <thead><tr><th>Item</th><th>Category</th><th>Stock</th><th>Min Level</th></tr></thead>
+        <tbody>
+          ${items.map(i => `<tr>
+            <td><strong>${i.name}</strong></td>
+            <td>${i.category || '—'}</td>
+            <td><span class="badge badge-low-stock">${i.quantity}</span></td>
+            <td>${i.minStockLevel}</td>
+          </tr>`).join('')}
+        </tbody>
+      </table></div>`;
+    } catch (e) {
+      document.getElementById('low-stock-list').innerHTML =
+        `<div class="alert alert-error" style="margin:1rem">${e.message}</div>`;
+    }
+  }
+
+  async function approveLeave(id) {
+    try {
+      await LeaveAPI.approve(id, {});
+      showToast('Leave approved', 'success');
+      loadPendingLeaves();
+      loadStats();
+    } catch (e) { showToast(e.message, 'error'); }
+  }
+
+  async function rejectLeave(id) {
+    try {
+      await LeaveAPI.reject(id, {});
+      showToast('Leave rejected', 'success');
+      loadPendingLeaves();
+      loadStats();
+    } catch (e) { showToast(e.message, 'error'); }
+  }
+
+  loadStats();
+  loadPendingLeaves();
+  loadLowStock();
+</script>
+</body>
+</html>

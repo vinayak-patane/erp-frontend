@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Login — ERP System</title>
+  <link rel="stylesheet" href="../css/style.css">
+</head>
+<body>
+<div class="login-page">
+  <div class="login-left">
+    <div class="login-box">
+      <div class="login-logo">
+        <h1>⚡ ERP System</h1>
+        <p>Enterprise Resource Planning</p>
+      </div>
+
+      <h2 style="font-size:1.2rem;font-weight:700;margin-bottom:.25rem">Welcome back</h2>
+      <p style="color:var(--text-muted);font-size:.85rem;margin-bottom:1.5rem">Sign in to your account</p>
+
+      <div id="alert" class="alert alert-error hidden"></div>
+
+      <div class="form-group">
+        <label class="form-label">Email address</label>
+        <input id="email" type="email" class="form-input" placeholder="admin@erp.com">
+      </div>
+      <div class="form-group">
+        <label class="form-label">Password</label>
+        <input id="password" type="password" class="form-input" placeholder="••••••••">
+      </div>
+
+      <button id="login-btn" class="btn btn-primary btn-full" style="margin-top:.5rem" onclick="doLogin()">
+        Sign In
+      </button>
+
+      <div style="margin-top:1.5rem;padding:1rem;background:var(--bg);border-radius:var(--radius-sm);font-size:.8rem;color:var(--text-muted)">
+        <strong style="color:var(--text);display:block;margin-bottom:.4rem">Demo Accounts</strong>
+        Admin: admin@erp.com / admin123<br>
+        Employee: vinayak@erp.com / emp123
+      </div>
+    </div>
+  </div>
+
+  <!-- Right side branding -->
+  <div style="flex:1;display:flex;align-items:center;justify-content:center;padding:2rem;background:rgba(0,0,0,.15)">
+    <div style="text-align:center;color:rgba(255,255,255,.85)">
+      <div style="font-size:4rem;margin-bottom:1rem">⚡</div>
+      <h2 style="font-size:1.8rem;font-weight:800;margin-bottom:.75rem">ERP System</h2>
+      <p style="font-size:1rem;opacity:.8;max-width:320px;line-height:1.7">
+        Manage employees, inventory, invoices and leaves — all in one place.
+      </p>
+      <div style="margin-top:2rem;display:flex;gap:1rem;justify-content:center;flex-wrap:wrap">
+        <div style="background:rgba(255,255,255,.1);padding:.6rem 1rem;border-radius:20px;font-size:.82rem">👥 Employees</div>
+        <div style="background:rgba(255,255,255,.1);padding:.6rem 1rem;border-radius:20px;font-size:.82rem">📦 Inventory</div>
+        <div style="background:rgba(255,255,255,.1);padding:.6rem 1rem;border-radius:20px;font-size:.82rem">🧾 Invoices</div>
+        <div style="background:rgba(255,255,255,.1);padding:.6rem 1rem;border-radius:20px;font-size:.82rem">🏖️ Leaves</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="../js/api.js"></script>
+<script>
+  if (Auth.isLoggedIn()) {
+    window.location.href = Auth.isAdmin() ? '../pages/dashboard.html' : '../pages/employees.html';
+  }
+
+  document.addEventListener('keydown', e => { if (e.key === 'Enter') doLogin(); });
+
+  async function doLogin() {
+    const email    = document.getElementById('email').value.trim();
+    const password = document.getElementById('password').value.trim();
+    const alertEl  = document.getElementById('alert');
+    const btn      = document.getElementById('login-btn');
+
+    alertEl.className = 'alert alert-error hidden';
+
+    if (!email || !password) {
+      alertEl.className = 'alert alert-error';
+      alertEl.textContent = 'Please enter email and password';
+      return;
+    }
+
+    btn.disabled = true; btn.textContent = 'Signing in...';
+
+    try {
+      const res = await AuthAPI.login({ email, password });
+      Auth.save(res.data);
+      showToast('Welcome, ' + res.data.name + '!', 'success');
+      setTimeout(() => {
+        window.location.href = res.data.role === 'ADMIN'
+          ? '../pages/dashboard.html'
+          : '../pages/employees.html';
+      }, 400);
+    } catch (e) {
+      alertEl.className = 'alert alert-error';
+      alertEl.textContent = e.message || 'Invalid email or password';
+      btn.disabled = false; btn.textContent = 'Sign In';
+    }
+  }
+</script>
+</body>
+</html>
